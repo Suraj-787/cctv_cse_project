@@ -40,7 +40,8 @@ Return ONLY JSON:
 
     payload = {"contents": [{"parts": parts}]}
 
-    url = f"https://generativelanguage.googleapis.com/v1/models/gemini-pro-vision:generateContent?key={API_KEY}"
+    # Use gemini-2.5-flash for vision capabilities
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={API_KEY}"
     response = requests.post(url, json=payload)
 
     return response.json()
