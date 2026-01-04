@@ -26,6 +26,8 @@ MANIFEST
 venv/
 env/
 ENV/
+
+# Environment variables (API keys)
 .env
 
 # Installer logs
@@ -55,13 +57,23 @@ cover/
 .idea/
 *.swp
 *.swo
+.DS_Store
 
-# Project specific
-data/
+# Project specific - ignore actual data files but keep structure
+data/input/*.mp4
+data/input/*.avi
+data/input/*.mov
+data/alerts/**/*.jpg
+data/alerts/**/*.png
+
+# Logs and outputs
 logs/
 output/
-models/
-*.mp4
-*.avi
-*.jpg
-*.png
+
+# YOLO weights (will be downloaded automatically)
+*.pt
+
+# MacOS
+.DS_Store
+.AppleDouble
+.LSOverride
