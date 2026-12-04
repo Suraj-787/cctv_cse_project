@@ -130,7 +130,7 @@ class PoseFeatureExtractor:
 class FightDetector:
     def __init__(self):
         self.feature_extractor = PoseFeatureExtractor()
-        self.last_alert_time = 0
+        self.last_alert_time = float('-inf')  # allow an alert at the very start of a video
         self.detection_count = 0
 
     def calculate_fight_score(self, features):
@@ -182,13 +182,13 @@ class FightDetector:
         # Calculate fight score
         fight_score = self.calculate_fight_score(features)
 
-        # Determine if fight is detected
-        is_fight = fight_score > config.FIGHT_THRESHOLD
+        # Only raise an alert at the alert threshold, and at most once per cooldown window
+        is_alert = fight_score >= config.FIGHT_THRESHOLD
 
         # Check alert cooldown
         can_alert = (current_time - self.last_alert_time) > config.ALERT_COOLDOWN
 
-        if is_fight and can_alert:
+        if is_alert and can_alert:
             self.last_alert_time = current_time
             self.detection_count += 1
             return True, fight_score, features

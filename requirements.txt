@@ -2,7 +2,7 @@
 numpy==1.26.4
 
 # MediaPipe-compatible protobuf (IMPORTANT)
-protobuf>=3.20.3,<4.0.0
+protobuf>=4.25.3,<5.0.0
 
 # Computer vision
 mediapipe==0.10.14

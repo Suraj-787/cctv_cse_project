@@ -20,7 +20,7 @@ from detectors.phone_detector import (
     yolo_model
 )
 from utils.frame_saver import send_alert
-from verifier.gemini_verifier import verify_event
+from verifier.gemini_verifier import verify_event, provider_label, parse_verdict
 import glob
 import json
 
@@ -84,7 +84,9 @@ def process_video(video_path, max_frames=None, show_output=True):
             break
 
         frame_num += 1
-        current_time = time.time()
+        # Use video time (not wall-clock) so alert cooldowns mean real seconds of footage,
+        # independent of processing speed or the pause while an alert is displayed
+        current_time = frame_num / fps if fps > 0 else time.time()
 
         # Keep original frame for saving (without landmarks)
         original_frame = frame.copy()
@@ -144,8 +146,8 @@ def process_video(video_path, max_frames=None, show_output=True):
             cv2.putText(frame, f"Phone {phone_box['confidence']:.2f}", (x1, y1-10),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 2)
 
-        # FIGHT ALERT - Send alert if fight_score >= 0.75 (75%)
-        if fight_score >= 0.75:
+        # FIGHT ALERT - detector returns True once per event (score >= FIGHT_THRESHOLD, with cooldown)
+        if is_fight:
             # Save completely clean frame without any text or landmarks
             send_alert(original_frame.copy(), current_time, fight_score, fight_detector.detection_count, output_dir=fight_alerts_dir, violation_type="fight")
             
@@ -196,9 +198,6 @@ def process_video(video_path, max_frames=None, show_output=True):
     
     # Return alert directories and detection counts for verification
     return fight_alerts_dir, phone_alerts_dir, fight_detector.detection_count, phone_detector.detection_count
-    
-    # Return alert directories and detection counts for verification
-    return fight_alerts_dir, phone_alerts_dir, fight_detector.detection_count, phone_detector.detection_count
 
 if __name__ == "__main__":
     print("\n" + "="*60)
@@ -219,19 +218,23 @@ if __name__ == "__main__":
     print(f"✅ Video found: {video_path}")
     print("\n🚀 Starting dual detection (Fight + Phone)...\n")
     
-    fight_alerts_dir, phone_alerts_dir, fight_count, phone_count = process_video(video_path, max_frames=3000, show_output=True)
+    result = process_video(video_path, max_frames=3000, show_output=True)
+    if result is None:
+        print("❌ Processing aborted - could not read the video")
+        sys.exit(1)
+    fight_alerts_dir, phone_alerts_dir, fight_count, phone_count = result
     
     print("\n" + "="*60)
     print("PROCESSING COMPLETE")
     print("="*60)
     
-    # Helper function to verify with Gemini
+    # Helper function to verify with the configured AI provider
     def verify_violations(alerts_dir, violation_type, detection_count):
         if detection_count == 0:
             print(f"\n✅ No {violation_type} violations detected - verification not needed")
             return
         
-        print(f"\n🔍 Verifying {violation_type} detections with Gemini AI...\n")
+        print(f"\n🔍 Verifying {violation_type} detections with {provider_label()} AI...\n")
         print(f"📂 Looking for {violation_type} frames in: {alerts_dir}")
         
         # Get all saved alert images from the specified directory
@@ -244,52 +247,49 @@ if __name__ == "__main__":
         print(f"📸 Found {len(image_paths)} {violation_type} frames to verify")
         
         try:
-            verification_result = verify_event(image_paths)
+            verification_result = verify_event(image_paths, violation_type=violation_type)
             
             print("\n" + "="*60)
-            print(f"🤖 GEMINI AI VERIFICATION - {violation_type.upper()}")
+            print(f"🤖 {provider_label().upper()} AI VERIFICATION - {violation_type.upper()}")
             print("="*60)
             
-            if 'candidates' in verification_result:
-                response_text = verification_result['candidates'][0]['content']['parts'][0]['text']
+            if 'text' in verification_result:
+                response_text = verification_result['text']
+                print(f"Model: {verification_result.get('model')}")
                 print(f"\nRaw Response:\n{response_text}\n")
                 
-                try:
-                    json_start = response_text.find('{')
-                    json_end = response_text.rfind('}') + 1
-                    if json_start >= 0 and json_end > json_start:
-                        json_str = response_text[json_start:json_end]
-                        result = json.loads(json_str)
-                        
-                        print("📊 Verification Summary:")
-                        print(f"   Violation Type: {result.get('violation', 'unknown').upper()}")
-                        print(f"   Confidence: {result.get('confidence', 0):.1%}")
-                        print(f"   Reason: {result.get('reason', 'N/A')}")
-                        print(f"   Frames Analyzed: {len(image_paths)}")
-                        print("="*60)
-                        
-                        violation = result.get('violation', 'none').lower()
-                        confidence = result.get('confidence', 0)
-                        
-                        if violation == violation_type.lower() and confidence > 0.6:
-                            print(f"\n✅ VERDICT: {violation_type.upper()} CONFIRMED by AI")
-                            print(f"   Confidence Level: {confidence:.1%}")
-                        elif violation == violation_type.lower():
-                            print(f"\n⚠️  VERDICT: Possible {violation_type.lower()} but low confidence")
-                            print(f"   Confidence Level: {confidence:.1%}")
-                        else:
-                            print(f"\n❌ VERDICT: No actual {violation_type.lower()} detected")
-                            print(f"   Classification: {violation}")
+                result = parse_verdict(response_text)
+                if result:
+                    print("📊 Verification Summary:")
+                    print(f"   Violation Type: {result.get('violation', 'unknown').upper()}")
+                    print(f"   Confidence: {result.get('confidence', 0):.1%}")
+                    print(f"   Reason: {result.get('reason', 'N/A')}")
+                    print(f"   Frames Analyzed: {verification_result.get('frames_sent', len(image_paths))} of {len(image_paths)} saved")
+                    print("="*60)
+                    
+                    violation = result.get('violation', 'none').lower()
+                    confidence = result.get('confidence', 0)
+                    
+                    if violation == violation_type.lower() and confidence > 0.6:
+                        print(f"\n✅ VERDICT: {violation_type.upper()} CONFIRMED by AI")
+                        print(f"   Confidence Level: {confidence:.1%}")
+                    elif violation == violation_type.lower():
+                        print(f"\n⚠️  VERDICT: Possible {violation_type.lower()} but low confidence")
+                        print(f"   Confidence Level: {confidence:.1%}")
                     else:
-                        print(f"Full Response: {response_text}")
-                except json.JSONDecodeError:
-                    print(f"Could not parse JSON. Full response:\n{response_text}")
+                        print(f"\n❌ VERDICT: No actual {violation_type.lower()} detected")
+                        print(f"   Classification: {violation}")
+                else:
+                    print(f"Could not parse a verdict. Full response:\n{response_text}")
+            elif 'error' in verification_result:
+                err = verification_result['error']
+                print(f"❌ {provider_label()} API error {err.get('code')} ({err.get('status')}): {err.get('message')}")
             else:
                 print("Unexpected response format:")
                 print(json.dumps(verification_result, indent=2))
         except Exception as e:
             print(f"❌ Error during verification: {e}")
-            print("   Please check your GEMINI_API_KEY in .env file")
+            print("   Please check the API key for your verifier provider in .env")
     
     # Verify both fight and phone detections
     verify_violations(fight_alerts_dir, "Fight", fight_count)

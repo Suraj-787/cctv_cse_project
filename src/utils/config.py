@@ -7,7 +7,8 @@ class Config:
     # Temporal settings
     TEMPORAL_WINDOW = 15
     # Fight detection threshold
-    FIGHT_THRESHOLD = 0.65
+    # Score at which a fight alert is raised and a frame saved (subject to ALERT_COOLDOWN)
+    FIGHT_THRESHOLD = 0.75
     # Alert cooldown (seconds)
     ALERT_COOLDOWN = 5
     # Pose confidence threshold

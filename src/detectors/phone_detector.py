@@ -34,7 +34,10 @@ print("✅ MediaPipe initialized!")
 
 # Load YOLO model
 print("📥 Loading YOLO model...")
-yolo_model = YOLO('yolov8n.pt')
+# Resolve weights next to this file so loading works from any working directory;
+# fall back to the bare name so Ultralytics can download it if missing
+_weights = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'yolov8n.pt')
+yolo_model = YOLO(_weights if os.path.exists(_weights) else 'yolov8n.pt')
 print("✅ YOLO model loaded!")
 
 class HybridPhoneDetector:
@@ -45,7 +48,7 @@ class HybridPhoneDetector:
         self.cooldown_time = 2.0  # Seconds between alerts
 
         # Tracking
-        self.last_alert_time = 0
+        self.last_alert_time = float('-inf')  # allow an alert at the very start of a video
         self.detection_count = 0
         self.score_history = deque(maxlen=10)
 

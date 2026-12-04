@@ -17,7 +17,10 @@ from detectors.phone_detector import (
     mp_drawing_styles
 )
 
-def send_phone_alert(frame, timestamp, score, detection_method, detection_count, output_dir="data/alerts"):
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PHONE_ALERTS_DIR = os.path.join(PROJECT_ROOT, "data", "alerts", "phone")
+
+def send_phone_alert(frame, timestamp, score, detection_method, detection_count, output_dir=PHONE_ALERTS_DIR):
     """Send phone usage alert"""
     
     # Create output directory if it doesn't exist
@@ -72,7 +75,12 @@ def process_video_phone_detection(video_path, max_frames=None, show_output=True)
             break
 
         frame_num += 1
-        current_time = time.time()
+        # Use video time (not wall-clock) so alert cooldowns mean real seconds of footage,
+        # independent of processing speed or the pause while an alert is displayed
+        current_time = frame_num / fps if fps > 0 else time.time()
+
+        # Keep a clean copy (no landmarks/text) for saving as evidence / Gemini verification
+        original_frame = frame.copy()
 
         # Convert to RGB
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -136,7 +144,7 @@ def process_video_phone_detection(video_path, max_frames=None, show_output=True)
         if is_phone_detected and detector.should_send_alert(current_time):
             cv2.putText(frame, "PHONE DETECTED!", (10, frame_height - 20),
                        cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 0, 255), 3)
-            send_phone_alert(frame, current_time, phone_score, detection_method, detector.detection_count)
+            send_phone_alert(original_frame, current_time, phone_score, detection_method, detector.detection_count)
 
             if show_output:
                 print(f"📱 Displaying detection at frame {frame_num}/{total_frames}\n")
@@ -174,7 +182,7 @@ if __name__ == "__main__":
     print("\nPress 'q' to quit during processing\n")
     
     # Set video path
-    video_path = "data/input/test.mp4"
+    video_path = os.path.join(PROJECT_ROOT, "data", "input", "test.mp4")
     
     # Check if video exists
     if not os.path.exists(video_path):
